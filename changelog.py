@@ -25,29 +25,27 @@ def run_git_command(args: List[str], cwd: str = None) -> str:
 
 
 def get_git_log(since: Optional[str] = None) -> str:
-    args = ['log', '--format=%H%n%B%n---END-COMMIT---']
+    args = ['log', "--format=%H%n%s%n%b%n---END---"]
     if since:
         args.insert(1, f'{since}..HEAD')
     return run_git_command(args)
 
 
-def parse_conventional_commit(message: str) -> Optional[Dict]:
+def parse_conventional_commit(subject: str, body: str) -> Optional[Dict]:
     header_pattern = r'^(\w+)(?:\(([^)]+)\))?(!)?:\s*(.+)$'
-    match = re.match(header_pattern, message.split('\n')[0])
+    match = re.match(header_pattern, subject)
     
     if not match:
         return None
     
-    commit_type, scope, breaking, subject = match.groups()
-    
-    body = '\n'.join(message.split('\n')[1:]) if '\n' in message else ''
+    commit_type, scope, breaking, subject_text = match.groups()
     
     breaking_changes = []
     if breaking == '!':
-        breaking_changes.append(subject)
+        breaking_changes.append(subject_text)
     
-    footer_pattern = r'BREAKING CHANGE:\s*(.+)$'
-    for line in message.split('\n'):
+    footer_pattern = r'^BREAKING CHANGE:\s*(.+)$'
+    for line in body.split('\n'):
         footer_match = re.match(footer_pattern, line, re.IGNORECASE)
         if footer_match:
             breaking_changes.append(footer_match.group(1))
@@ -55,7 +53,7 @@ def parse_conventional_commit(message: str) -> Optional[Dict]:
     return {
         'type': commit_type,
         'scope': scope,
-        'subject': subject,
+        'subject': subject_text,
         'body': body,
         'breaking_changes': breaking_changes
     }
@@ -63,7 +61,7 @@ def parse_conventional_commit(message: str) -> Optional[Dict]:
 
 def parse_commits(git_log_output: str) -> List[Dict]:
     commits = []
-    commit_blocks = git_log_output.split('---END-COMMIT---')
+    commit_blocks = git_log_output.split('---END---')
     
     for block in commit_blocks:
         block = block.strip()
@@ -75,9 +73,10 @@ def parse_commits(git_log_output: str) -> List[Dict]:
             continue
         
         commit_hash = lines[0]
-        message = '\n'.join(lines[1:])
+        subject = lines[1] if len(lines) > 1 else ''
+        body = '\n'.join(lines[2:]) if len(lines) > 2 else ''
         
-        parsed = parse_conventional_commit(message)
+        parsed = parse_conventional_commit(subject, body)
         if parsed:
             parsed['hash'] = commit_hash
             commits.append(parsed)
